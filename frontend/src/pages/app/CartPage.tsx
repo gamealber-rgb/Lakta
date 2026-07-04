@@ -5,14 +5,16 @@ import { useCartStore } from '@/stores/cartStore';
 import { useToast } from '@/components/ui';
 import { StickyHeader } from '@/components/layouts';
 import { Trash2, Plus, Minus } from 'lucide-react';
+import { formatPrice, qualifiesForFreeShipping } from '@/utils/currency';
+import { getFreeShippingMessage } from '@/utils/shipping';
 
 export const CartPage: React.FC = () => {
   const navigate = useNavigate();
   const { items, removeFromCart, increaseQuantity, decreaseQuantity, getTotalPrice, clearCart } = useCartStore();
   const { success } = useToast();
 
-  const handleRemove = (productId: number) => {
-    removeFromCart(productId);
+  const handleRemove = (cartKey: string) => {
+    removeFromCart(cartKey);
     success('تم حذف المنتج من السلة', 'تم الحذف');
   };
 
@@ -21,6 +23,7 @@ export const CartPage: React.FC = () => {
   };
 
   const total = getTotalPrice();
+  const freeShipping = qualifiesForFreeShipping(total);
 
   if (items.length === 0) {
     return (
@@ -29,6 +32,7 @@ export const CartPage: React.FC = () => {
         <StickyHeader
           title="سلة التسوق"
           icon={<ShoppingCart className="w-5 h-5 text-light-heading dark:text-dark-heading" />}
+          showActions
         />
 
         {/* Empty Cart */}
@@ -66,6 +70,7 @@ export const CartPage: React.FC = () => {
       <StickyHeader
         title="سلة التسوق"
         icon={<ShoppingCart className="w-5 h-5 text-light-heading dark:text-dark-heading" />}
+        showActions
       />
 
       {/* Cart Content */}
@@ -79,7 +84,7 @@ export const CartPage: React.FC = () => {
         <div className="lg:col-span-2 space-y-4">
           {items.map((item) => (
             <div
-              key={item.id}
+              key={item.cartKey}
               className="bg-light-bg dark:bg-dark-bg rounded-lg shadow-sm border border-light-border dark:border-dark-border p-4 flex gap-4"
             >
               {/* Image */}
@@ -103,11 +108,18 @@ export const CartPage: React.FC = () => {
                   {item.name}
                 </Link>
                 <p className="text-sm text-light-secondaryText dark:text-dark-text mt-1">{item.category}</p>
+                {(item.selectedSize || item.selectedColor) && (
+                  <p className="mt-1 text-xs text-light-secondaryText dark:text-dark-text">
+                    {item.selectedSize && <span>القياس: {item.selectedSize}</span>}
+                    {item.selectedSize && item.selectedColor && ' · '}
+                    {item.selectedColor && <span>اللون: {item.selectedColor}</span>}
+                  </p>
+                )}
                 <div className="flex items-center justify-between mt-3">
                   {/* Quantity Controls */}
                   <div className="flex items-center border border-light-border dark:border-dark-border rounded-lg">
                     <button
-                      onClick={() => decreaseQuantity(item.id)}
+                      onClick={() => decreaseQuantity(item.cartKey)}
                       className="p-2 hover:bg-light-border dark:hover:bg-dark-border transition-colors"
                     >
                       <Minus className="w-4 h-4" />
@@ -116,7 +128,7 @@ export const CartPage: React.FC = () => {
                       {item.quantity}
                     </span>
                     <button
-                      onClick={() => increaseQuantity(item.id)}
+                      onClick={() => increaseQuantity(item.cartKey)}
                       className="p-2 hover:bg-light-border dark:hover:bg-dark-border transition-colors"
                     >
                       <Plus className="w-4 h-4" />
@@ -126,11 +138,11 @@ export const CartPage: React.FC = () => {
                   {/* Price */}
                   <div className="text-left">
                     <span className="text-lg font-bold text-light-price dark:text-dark-link">
-                      {item.price * item.quantity} ر.س
+                      {formatPrice(item.price * item.quantity)}
                     </span>
                     {item.originalPrice && item.originalPrice > item.price && (
                       <p className="text-xs text-light-secondaryText dark:text-dark-text line-through">
-                        {item.originalPrice * item.quantity} ر.س
+                        {formatPrice(item.originalPrice * item.quantity)}
                       </p>
                     )}
                   </div>
@@ -139,7 +151,7 @@ export const CartPage: React.FC = () => {
 
               {/* Remove Button */}
               <button
-                onClick={() => handleRemove(item.id)}
+                onClick={() => handleRemove(item.cartKey)}
                 className="text-red-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 p-2 rounded-lg transition-colors"
               >
                 <Trash2 className="w-5 h-5" />
@@ -156,12 +168,29 @@ export const CartPage: React.FC = () => {
             <div className="space-y-3 mb-6">
               <div className="flex items-center justify-between text-light-secondaryText dark:text-dark-text">
                 <span>المجموع الفرعي</span>
-                <span>{total} ر.س</span>
+                <span>{formatPrice(total)}</span>
               </div>
               <div className="flex items-center justify-between text-light-secondaryText dark:text-dark-text">
                 <span>الشحن</span>
-                <span className="text-green-600 dark:text-green-500 font-medium">مجاني</span>
+                <span
+                  className={
+                    freeShipping
+                      ? 'text-green-600 dark:text-green-500 font-medium'
+                      : 'text-light-secondaryText dark:text-dark-text'
+                  }
+                >
+                  {freeShipping ? 'مجاني' : 'حسب الطلب'}
+                </span>
               </div>
+              {freeShipping ? (
+                <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300">
+                  تم تفعيل الشحن المجاني على طلبك
+                </div>
+              ) : (
+                <p className="text-xs text-light-secondaryText dark:text-dark-text">
+                  {getFreeShippingMessage(total)}
+                </p>
+              )}
               <div className="flex items-center justify-between p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg">
                 <div className="flex items-center gap-2">
                   <Truck className="w-4 h-4 text-amber-600 dark:text-amber-500" />
@@ -171,7 +200,7 @@ export const CartPage: React.FC = () => {
               </div>
               <div className="border-t border-light-border dark:border-dark-border pt-3 flex items-center justify-between">
                 <span className="font-bold text-light-heading dark:text-dark-heading">المجموع الكلي</span>
-                <span className="text-xl font-bold text-light-price dark:text-dark-link">{total} ر.س</span>
+                <span className="text-xl font-bold text-light-price dark:text-dark-link">{formatPrice(total)}</span>
               </div>
             </div>
 

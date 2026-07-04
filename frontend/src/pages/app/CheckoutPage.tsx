@@ -1,14 +1,28 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MapPin, Phone, User, FileText, ChevronLeft, CheckCircle, MessageCircle } from 'lucide-react';
+import {
+  MapPin,
+  Phone,
+  User,
+  FileText,
+  ChevronLeft,
+  CheckCircle,
+  MessageCircle,
+  Wallet,
+  Banknote,
+} from 'lucide-react';
 import { useCartStore } from '@/stores/cartStore';
 import { useToast } from '@/components/ui';
 import { generateWhatsAppLink } from '@/utils/whatsapp';
 import type { CheckoutFormData } from '@/utils/whatsapp';
+import { paymentService, type PaymentMethod } from '@/services/paymentService';
+import { ShamCashPaymentModal } from '@/components/payments/ShamCashPaymentModal';
+import type { ShamCashInitiateResponse } from '@/services/paymentService';
+import { formatPrice, qualifiesForFreeShipping } from '@/utils/currency';
+import { getFreeShippingMessage } from '@/utils/shipping';
 
-// WhatsApp configuration - Replace with actual store number
 const WHATSAPP_CONFIG = {
-  phoneNumber: '963947328800', // Syria number format (without +)
+  phoneNumber: '963947328800',
   storeName: 'لقطة',
 };
 
@@ -17,6 +31,7 @@ export const CheckoutPage: React.FC = () => {
   const { items, getTotalPrice, clearCart } = useCartStore();
   const { success, error } = useToast();
   const total = getTotalPrice();
+  const freeShipping = qualifiesForFreeShipping(total);
 
   const [formData, setFormData] = useState<CheckoutFormData>({
     fullName: '',
@@ -24,15 +39,15 @@ export const CheckoutPage: React.FC = () => {
     address: '',
     notes: '',
   });
-
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [shamCashPayment, setShamCashPayment] = useState<ShamCashInitiateResponse | null>(null);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
 
-  // Scroll to top on mount
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  // Redirect to cart if empty
   if (items.length === 0) {
     return (
       <div className="text-center py-12">
@@ -55,57 +70,81 @@ export const CheckoutPage: React.FC = () => {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleSubmit = () => {
-    // Validate form
+  const validateForm = (): boolean => {
     if (!formData.fullName.trim()) {
       error('يرجى إدخال الاسم الكامل', 'حقل مطلوب');
-      return;
+      return false;
     }
     if (!formData.phone.trim()) {
       error('يرجى إدخال رقم الهاتف', 'حقل مطلوب');
-      return;
+      return false;
     }
     if (!formData.address.trim()) {
       error('يرجى إدخال العنوان', 'حقل مطلوب');
-      return;
+      return false;
     }
-
-    // Validate phone format (basic validation)
     const phoneRegex = /^[\d\s+()-]{10,}$/;
     if (!phoneRegex.test(formData.phone)) {
       error('يرجى إدخال رقم هاتف صحيح', 'رقم غير صالح');
-      return;
+      return false;
     }
+    return true;
+  };
 
+  const handleCodSubmit = () => {
+    if (!validateForm()) return;
     setIsSubmitting(true);
-
-    // Generate WhatsApp link and redirect
     try {
       const whatsappLink = generateWhatsAppLink(formData, items, total, WHATSAPP_CONFIG);
-      
-      // Clear cart after successful order
       clearCart();
-      
-      // Open WhatsApp
       window.open(whatsappLink, '_blank');
-      
-      // Show success message
       success('تم تحويلك إلى واتساب لإتمام الطلب', 'تم بنجاح');
-      
-      // Navigate to home or order confirmation
-      setTimeout(() => {
-        navigate('/home');
-      }, 1000);
-    } catch (err) {
+      setTimeout(() => navigate('/home'), 1000);
+    } catch {
       error('حدث خطأ أثناء إنشاء الطلب', 'حاول مرة أخرى');
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const handleShamCashSubmit = async () => {
+    if (!validateForm()) return;
+    setIsSubmitting(true);
+    try {
+      const response = await paymentService.initiateShamCash({
+        items: items.map((item) => ({
+          product_id: item.id,
+          quantity: item.quantity,
+          unit_price: item.price,
+        })),
+        customer_name: formData.fullName,
+        customer_phone: formData.phone,
+        customer_address: formData.address,
+        notes: formData.notes || undefined,
+      });
+
+      setShamCashPayment(response);
+      setShowPaymentModal(true);
+    } catch (err: unknown) {
+      const message =
+        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
+        'فشل بدء عملية الدفع عبر شام كاش';
+      error(message, 'حاول مرة أخرى');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSubmit = () => {
+    if (paymentMethod === 'sham_cash') {
+      handleShamCashSubmit();
+    } else {
+      handleCodSubmit();
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* Back Button */}
       <button
         onClick={() => navigate('/cart')}
         className="flex items-center gap-2 text-light-secondaryText dark:text-dark-text hover:text-light-heading dark:hover:text-dark-heading transition-colors"
@@ -117,9 +156,7 @@ export const CheckoutPage: React.FC = () => {
       <h1 className="text-2xl font-bold text-light-heading dark:text-dark-heading">إتمام الطلب</h1>
 
       <div className="grid lg:grid-cols-3 gap-6">
-        {/* Checkout Form */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Customer Information */}
           <div className="bg-light-bg dark:bg-dark-bg rounded-lg shadow-sm border border-light-border dark:border-dark-border p-6">
             <h2 className="text-lg font-bold text-light-heading dark:text-dark-heading mb-4 flex items-center gap-2">
               <User className="w-5 h-5 text-light-heading dark:text-dark-heading" />
@@ -127,7 +164,6 @@ export const CheckoutPage: React.FC = () => {
             </h2>
 
             <div className="space-y-4">
-              {/* Full Name */}
               <div>
                 <label className="block text-sm font-medium text-light-text dark:text-dark-text mb-1">
                   الاسم الكامل *
@@ -145,7 +181,6 @@ export const CheckoutPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Phone Number */}
               <div>
                 <label className="block text-sm font-medium text-light-text dark:text-dark-text mb-1">
                   رقم الهاتف *
@@ -163,7 +198,6 @@ export const CheckoutPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Address */}
               <div>
                 <label className="block text-sm font-medium text-light-text dark:text-dark-text mb-1">
                   العنوان *
@@ -181,7 +215,6 @@ export const CheckoutPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Notes (Optional) */}
               <div>
                 <label className="block text-sm font-medium text-light-text dark:text-dark-text mb-1">
                   ملاحظات (اختياري)
@@ -200,70 +233,137 @@ export const CheckoutPage: React.FC = () => {
               </div>
             </div>
           </div>
+
+          <div className="bg-light-bg dark:bg-dark-bg rounded-lg shadow-sm border border-light-border dark:border-dark-border p-6">
+            <h2 className="text-lg font-bold text-light-heading dark:text-dark-heading mb-4">
+              طريقة الدفع
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('cod')}
+                className={`flex items-center gap-3 rounded-lg border p-4 text-right transition-colors ${
+                  paymentMethod === 'cod'
+                    ? 'border-green-600 bg-green-50 dark:bg-green-900/20'
+                    : 'border-light-border dark:border-dark-border hover:border-green-300'
+                }`}
+              >
+                <Banknote className="h-6 w-6 text-green-600" />
+                <div>
+                  <p className="font-medium text-light-heading dark:text-dark-heading">دفع عند الاستلام</p>
+                  <p className="text-xs text-light-secondaryText dark:text-dark-text">تأكيد عبر واتساب</p>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('sham_cash')}
+                className={`flex items-center gap-3 rounded-lg border p-4 text-right transition-colors ${
+                  paymentMethod === 'sham_cash'
+                    ? 'border-green-600 bg-green-50 dark:bg-green-900/20'
+                    : 'border-light-border dark:border-dark-border hover:border-green-300'
+                }`}
+              >
+                <Wallet className="h-6 w-6 text-green-600" />
+                <div>
+                  <p className="font-medium text-light-heading dark:text-dark-heading">شام كاش</p>
+                  <p className="text-xs text-light-secondaryText dark:text-dark-text">دفع إلكتروني آمن</p>
+                </div>
+              </button>
+            </div>
+          </div>
         </div>
 
-        {/* Order Summary */}
         <div className="lg:col-span-1">
           <div className="bg-light-bg dark:bg-dark-bg rounded-lg shadow-sm border border-light-border dark:border-dark-border p-6 sticky top-20">
             <h2 className="text-lg font-bold text-light-heading dark:text-dark-heading mb-4">ملخص الطلب</h2>
 
-            {/* Items */}
             <div className="space-y-3 mb-4 max-h-64 overflow-y-auto">
               {items.map((item) => (
                 <div key={item.id} className="flex items-center gap-3 pb-3 border-b border-light-border dark:border-dark-border last:border-0">
                   <div className="w-16 h-16 bg-light-border dark:bg-dark-border rounded-lg overflow-hidden flex-shrink-0">
-                    <img
-                      src={item.image}
-                      alt={item.name}
-                      className="w-full h-full object-cover"
-                    />
+                    <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-light-text dark:text-dark-text truncate">{item.name}</p>
-                    <p className="text-xs text-light-secondaryText dark:text-dark-text">{item.quantity} × {item.price} ر.س</p>
+                    <p className="text-xs text-light-secondaryText dark:text-dark-text">
+                      {item.quantity} × {formatPrice(item.price)}
+                    </p>
                   </div>
                   <span className="text-sm font-bold text-light-text dark:text-dark-text">
-                    {item.quantity * item.price} ر.س
+                    {formatPrice(item.quantity * item.price)}
                   </span>
                 </div>
               ))}
             </div>
 
-            {/* Total */}
             <div className="border-t border-light-border dark:border-dark-border pt-4 space-y-2">
               <div className="flex items-center justify-between text-light-secondaryText dark:text-dark-text">
                 <span>المجموع الفرعي</span>
-                <span>{total} ر.س</span>
+                <span>{formatPrice(total)}</span>
               </div>
               <div className="flex items-center justify-between text-light-secondaryText dark:text-dark-text">
                 <span>الشحن</span>
-                <span className="text-green-600 dark:text-green-500 font-medium">مجاني</span>
+                <span
+                  className={
+                    freeShipping
+                      ? 'text-green-600 dark:text-green-500 font-medium'
+                      : 'text-light-secondaryText dark:text-dark-text'
+                  }
+                >
+                  {freeShipping ? 'مجاني' : 'حسب الطلب'}
+                </span>
               </div>
+              {freeShipping ? (
+                <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-800 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300">
+                  تم تفعيل الشحن المجاني على طلبك
+                </div>
+              ) : (
+                <p className="text-xs text-light-secondaryText dark:text-dark-text">
+                  {getFreeShippingMessage(total)}
+                </p>
+              )}
               <div className="border-t border-light-border dark:border-dark-border pt-2 flex items-center justify-between">
                 <span className="font-bold text-light-heading dark:text-dark-heading">المجموع الكلي</span>
-                <span className="text-xl font-bold text-light-price dark:text-dark-link">{total} ر.س</span>
+                <span className="text-xl font-bold text-light-price dark:text-dark-link">{formatPrice(total)}</span>
               </div>
             </div>
 
-            {/* Submit Button */}
             <button
               onClick={handleSubmit}
               disabled={isSubmitting}
-              className="w-full mt-6 flex items-center justify-center gap-2 py-3 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className={`w-full mt-6 flex items-center justify-center gap-2 py-3 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                paymentMethod === 'sham_cash'
+                  ? 'bg-green-600 hover:bg-green-700'
+                  : 'bg-green-600 hover:bg-green-700'
+              }`}
             >
-              <MessageCircle className="w-5 h-5" />
-              <span>{isSubmitting ? 'جاري التحويل...' : 'تأكيد الطلب عبر واتساب'}</span>
+              {paymentMethod === 'sham_cash' ? (
+                <>
+                  <Wallet className="w-5 h-5" />
+                  <span>{isSubmitting ? 'جاري التحضير...' : 'الدفع عبر شام كاش'}</span>
+                </>
+              ) : (
+                <>
+                  <MessageCircle className="w-5 h-5" />
+                  <span>{isSubmitting ? 'جاري التحويل...' : 'تأكيد الطلب عبر واتساب'}</span>
+                </>
+              )}
             </button>
 
             <p className="text-xs text-light-secondaryText dark:text-dark-text text-center mt-3">
-              سيتم تحويلك إلى واتساب لإرسال تفاصيل الطلب
-            </p>
-            <p className="text-xs text-light-secondaryText dark:text-dark-text text-center mt-2">
-              ادفع نقداً عند الاستلام
+              {paymentMethod === 'sham_cash'
+                ? 'سيظهر رمز QR لإتمام الدفع عبر تطبيق شام كاش'
+                : 'سيتم تحويلك إلى واتساب لإرسال تفاصيل الطلب'}
             </p>
           </div>
         </div>
       </div>
+
+      <ShamCashPaymentModal
+        open={showPaymentModal}
+        payment={shamCashPayment}
+        onClose={() => setShowPaymentModal(false)}
+      />
     </div>
   );
 };

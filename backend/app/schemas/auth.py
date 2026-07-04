@@ -83,3 +83,15 @@ class OTPResponse(BaseModel):
     """Response for OTP-related operations."""
     message: str
     expires_in_seconds: Optional[int] = None
+
+
+class PasswordChangeVerifyOTPRequest(BaseModel):
+    """Verify OTP before changing password while authenticated."""
+    otp_code: str = Field(..., min_length=6, max_length=6)
+
+
+class PasswordChangeVerifyOTPResponse(BaseModel):
+    """Temporary token allowing the user to set a new password."""
+    message: str
+    verification_token: str
+    expires_in_seconds: int

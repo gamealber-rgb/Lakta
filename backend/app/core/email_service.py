@@ -261,6 +261,133 @@ class EmailService:
 
         return self.send_email(to_email, subject, html_content, text_content)
 
+    def send_password_change_otp_email(
+        self,
+        to_email: str,
+        otp_code: str,
+        user_name: str,
+        expire_minutes: Optional[int] = None,
+    ) -> bool:
+        """Send OTP email for authenticated password change via Gmail SMTP (TLS/STARTTLS)."""
+        minutes = expire_minutes or settings.CHANGE_PASSWORD_OTP_EXPIRE_MINUTES
+        logger.info("Sending password-change OTP email to %s for user %s", to_email, user_name)
+
+        subject = "رمز التحقق لتغيير كلمة المرور - لقطة"
+
+        html_content = f"""
+        <!DOCTYPE html>
+        <html dir="rtl" lang="ar">
+        <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <style>
+                body {{
+                    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+                    background-color: #f5f5f5;
+                    margin: 0;
+                    padding: 20px;
+                }}
+                .container {{
+                    max-width: 600px;
+                    margin: 0 auto;
+                    background-color: #ffffff;
+                    border-radius: 12px;
+                    padding: 30px;
+                    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+                }}
+                .header {{
+                    text-align: center;
+                    margin-bottom: 30px;
+                }}
+                .logo {{
+                    font-size: 28px;
+                    font-weight: bold;
+                    color: #16a34a;
+                }}
+                .otp-code {{
+                    background-color: #f0fdf4;
+                    border: 2px dashed #16a34a;
+                    border-radius: 8px;
+                    padding: 20px;
+                    text-align: center;
+                    margin: 20px 0;
+                }}
+                .otp-number {{
+                    font-size: 36px;
+                    font-weight: bold;
+                    color: #16a34a;
+                    letter-spacing: 8px;
+                    font-family: monospace;
+                }}
+                .info {{
+                    color: #666;
+                    font-size: 14px;
+                    line-height: 1.6;
+                }}
+                .footer {{
+                    margin-top: 30px;
+                    padding-top: 20px;
+                    border-top: 1px solid #eee;
+                    text-align: center;
+                    color: #999;
+                    font-size: 12px;
+                }}
+            </style>
+        </head>
+        <body>
+            <div class="container">
+                <div class="header">
+                    <div class="logo">🛒 لقطة</div>
+                </div>
+
+                <h2>مرحباً {user_name}،</h2>
+
+                <p class="info">
+                    تلقّينا طلباً لتغيير كلمة المرور الخاصة بحسابك. استخدم رمز التحقق التالي
+                    لإتمام العملية:
+                </p>
+
+                <div class="otp-code">
+                    <div class="otp-number">{otp_code}</div>
+                </div>
+
+                <p class="info">
+                    <strong>معلومات مهمة:</strong>
+                    <br>
+                    • هذا الرمز مخصّص لتغيير كلمة المرور فقط
+                    <br>
+                    • صلاحية الرمز: {minutes} دقائق
+                    <br>
+                    • لا تشارك هذا الرمز مع أي شخص
+                    <br>
+                    • إذا لم تطلب تغيير كلمة المرور، تجاهل هذا البريد
+                </p>
+
+                <div class="footer">
+                    <p>هذا بريد إلكتروني تلقائي، يرجى عدم الرد عليه.</p>
+                    <p>&copy; 2026 لقطة. جميع الحقوق محفوظة.</p>
+                </div>
+            </div>
+        </body>
+        </html>
+        """
+
+        text_content = f"""
+        مرحباً {user_name}،
+
+        تلقّينا طلباً لتغيير كلمة المرور الخاصة بحسابك.
+
+        رمز التحقق: {otp_code}
+
+        هذا الرمز مخصّص لتغيير كلمة المرور وصالح لمدة {minutes} دقائق فقط.
+
+        إذا لم تطلب تغيير كلمة المرور، تجاهل هذا البريد.
+
+        © 2026 لقطة. جميع الحقوق محفوظة.
+        """
+
+        return self.send_email(to_email, subject, html_content, text_content)
+
 
 # Singleton instance
 email_service = EmailService()

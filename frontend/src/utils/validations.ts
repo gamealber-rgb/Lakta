@@ -82,6 +82,25 @@ export const updateProfileSchema = z.object({
   avatar: z.string().optional().or(z.literal('')),
 });
 
+export const changePasswordWithOtpSchema = z.object({
+  new_password: z.string().min(8, 'كلمة المرور يجب أن تكون ٨ أحرف على الأقل'),
+  confirm_password: z.string(),
+})
+  .refine((data) => data.new_password === data.confirm_password, {
+    message: 'كلمتا المرور غير متطابقتين',
+    path: ['confirm_password'],
+  })
+  .superRefine((data, ctx) => {
+    const passwordError = validatePasswordStrength(data.new_password);
+    if (passwordError) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: passwordError,
+        path: ['new_password'],
+      });
+    }
+  });
+
 export const changePasswordSchema = z.object({
   current_password: z.string().min(1, 'كلمة المرور الحالية مطلوبة'),
   new_password: z.string().min(8, 'كلمة المرور يجب أن تكون ٨ أحرف على الأقل'),

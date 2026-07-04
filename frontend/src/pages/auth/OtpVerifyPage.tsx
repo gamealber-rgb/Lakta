@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AuthLayout } from '@/components/layouts/AuthLayout';
-import { Button, useToast } from '@/components/ui';
+import { Button, OtpInputGroup, useToast } from '@/components/ui';
 import { Shield, Mail } from 'lucide-react';
 import { getAuthErrorMessage } from '@/utils/authErrors';
 import { authService } from '@/services/authService';
@@ -179,23 +179,14 @@ export const OtpVerifyPage: React.FC<OtpVerifyPageProps> = ({
         )}
 
         {/* OTP Inputs */}
-        <div className="flex justify-center gap-2">
-          {otp.map((digit, index) => (
-            <input
-              key={index}
-              ref={(el) => (inputRefs.current[index] = el)}
-              type="text"
-              inputMode="numeric"
-              maxLength={1}
-              value={digit}
-              onChange={(e) => handleOtpChange(index, e.target.value)}
-              onKeyDown={(e) => handleKeyDown(index, e)}
-              onPaste={handlePaste}
-              className="w-12 h-14 text-center text-2xl font-bold border-2 border-light-border dark:border-dark-border rounded-lg focus:border-light-heading focus:ring-2 focus:ring-light-heading outline-none transition-all bg-light-bg dark:bg-dark-bg text-light-text dark:text-dark-text"
-              disabled={isLoading}
-            />
-          ))}
-        </div>
+        <OtpInputGroup
+          value={otp}
+          onChange={handleOtpChange}
+          onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
+          inputRefs={inputRefs}
+          disabled={isLoading}
+        />
 
         <Button
           type="submit"

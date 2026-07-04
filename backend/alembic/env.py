@@ -5,28 +5,27 @@ from sqlalchemy import pool
 
 from alembic import context
 
-# this is the Alembic Config object, which provides
-# access to the values within the .ini file in use.
+from app.config import settings
+
+# Alembic Config object — access to values in alembic.ini
 config = context.config
 
 # Interpret the config file for Python logging.
-# This line sets up loggers basically.
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# add your model's MetaData object here
-# for 'autogenerate' support
+# Models for autogenerate support
 from app.database import Base
 from app.models.user import User, PasswordResetToken, RefreshToken
 from app.models.store import Store
 from app.models.product import Product
+from app.models.payment import PaymentTransaction
 
 target_metadata = Base.metadata
 
-# other values from the config, defined by the needs of env.py,
-# can be acquired:
-# my_important_option = config.get_main_option("my_important_option")
-# ... etc.
+# Single source of truth: DATABASE_URL from backend/.env
+database_url = settings.DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://")
+config.set_main_option("sqlalchemy.url", database_url)
 
 
 def run_migrations_offline() -> None:
@@ -53,7 +52,8 @@ def run_migrations_online() -> None:
 
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, target_metadata=target_metadata
+            connection=connection,
+            target_metadata=target_metadata,
         )
 
         with context.begin_transaction():

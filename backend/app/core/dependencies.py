@@ -87,3 +87,24 @@ def require_role(required_role: UserRole):
             )
         return current_user
     return role_checker
+
+
+async def get_admin_user(
+    current_user: Annotated[User, Depends(get_current_user)]
+) -> User:
+    """Require admin, mall_owner, or store_owner."""
+    from app.core.permissions import require_admin_access
+    require_admin_access(current_user)
+    return current_user
+
+
+async def get_admin_only_user(
+    current_user: Annotated[User, Depends(get_current_user)]
+) -> User:
+    """Require admin role only."""
+    if current_user.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin role required",
+        )
+    return current_user

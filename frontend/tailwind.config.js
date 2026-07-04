@@ -10,6 +10,15 @@ export default {
       fontFamily: {
         sans: ['IBM Plex Sans Arabic', 'sans-serif'],
       },
+      animation: {
+        marquee: 'marquee 22s linear infinite',
+      },
+      keyframes: {
+        marquee: {
+          '0%': { transform: 'translateX(0)' },
+          '100%': { transform: 'translateX(-33.333%)' },
+        },
+      },
       colors: {
         primary: {
           50: '#f0f9ff',

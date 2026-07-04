@@ -12,6 +12,8 @@ import type {
   VerifyOTPData,
   ResendOTPData,
   OTPResponse,
+  PasswordChangeVerifyOTPData,
+  PasswordChangeVerifyOTPResponse,
 } from '@/types/auth';
 
 export const authService = {
@@ -88,6 +90,27 @@ export const authService = {
     console.log('[authService] changePassword called');
     const response = await api.put('/api/profile/password', data);
     console.log('[authService] changePassword response:', response.data);
+    return response.data;
+  },
+
+  /**
+   * Request OTP for authenticated password change
+   */
+  async requestPasswordChangeOTP(): Promise<OTPResponse> {
+    const response = await api.post<OTPResponse>('/api/auth/password-reset/request-otp');
+    return response.data;
+  },
+
+  /**
+   * Verify OTP and receive a short-lived token to change password
+   */
+  async verifyPasswordChangeOTP(
+    data: PasswordChangeVerifyOTPData
+  ): Promise<PasswordChangeVerifyOTPResponse> {
+    const response = await api.post<PasswordChangeVerifyOTPResponse>(
+      '/api/auth/password-reset/verify-otp',
+      data
+    );
     return response.data;
   },
 

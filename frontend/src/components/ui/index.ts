@@ -8,3 +8,4 @@ export { ProductCardSkeleton } from './ProductCardSkeleton';
 export { PasswordStrength } from './PasswordStrength';
 export { ToastProvider, useToast } from './Toast';
 export { Select } from './Select';
+export { OtpInputGroup } from './OtpInputGroup';

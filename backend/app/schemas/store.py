@@ -15,11 +15,12 @@ class StoreBase(BaseModel):
 
 
 class StoreCreate(StoreBase):
-    pass
+    owner_id: Optional[int] = None
 
 
 class StoreUpdate(BaseModel):
     name: Optional[str] = None
+    owner_id: Optional[int] = None
     description: Optional[str] = None
     logo: Optional[str] = None
     banner: Optional[str] = None
@@ -31,6 +32,7 @@ class StoreUpdate(BaseModel):
 
 class StoreResponse(StoreBase):
     id: int
+    owner_id: Optional[int] = None
     is_active: bool
     created_at: datetime
     updated_at: datetime

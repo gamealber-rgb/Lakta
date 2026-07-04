@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { notificationService } from '@/services/notificationService';
 
 interface FavoritesState {
   favoriteIds: number[];
@@ -9,6 +10,7 @@ interface FavoritesState {
   isFavorite: (productId: number) => boolean;
   removeFavorite: (productId: number) => void;
   clearFavorites: () => void;
+  syncToServer: () => Promise<void>;
 }
 
 export const useFavoritesStore = create<FavoritesState>()(
@@ -25,6 +27,7 @@ export const useFavoritesStore = create<FavoritesState>()(
               : [...state.favoriteIds, productId],
           };
         });
+        void get().syncToServer();
       },
 
       isFavorite: (productId: number) => {
@@ -35,10 +38,20 @@ export const useFavoritesStore = create<FavoritesState>()(
         set((state) => ({
           favoriteIds: state.favoriteIds.filter((id) => id !== productId),
         }));
+        void get().syncToServer();
       },
 
       clearFavorites: () => {
         set({ favoriteIds: [] });
+        void get().syncToServer();
+      },
+
+      syncToServer: async () => {
+        try {
+          await notificationService.syncFavorites(get().favoriteIds);
+        } catch {
+          // user may be logged out
+        }
       },
     }),
     {

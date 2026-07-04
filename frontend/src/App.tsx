@@ -28,6 +28,8 @@ import {
   StoresPage,
   StoreDetailsPage,
   CheckoutPage,
+  PaymentResultPage,
+  NotificationsPage,
   TermsPage,
   PrivacyPage,
 } from './pages/app'; 
@@ -103,6 +105,16 @@ function App() {
           }
         />
         <Route
+          path="/checkout/payment-result"
+          element={
+            <ProtectedRoute>
+              <AppShell>
+                <PaymentResultPage />
+              </AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/checkout"
           element={
             <ProtectedRoute>
@@ -118,6 +130,16 @@ function App() {
             <ProtectedRoute>
               <AppShell>
                 <FavoritesPage />
+              </AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/notifications"
+          element={
+            <ProtectedRoute>
+              <AppShell>
+                <NotificationsPage />
               </AppShell>
             </ProtectedRoute>
           }

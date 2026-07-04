@@ -22,6 +22,8 @@ from app.schemas.auth import (
     VerifyOTPRequest,
     ResendOTPRequest,
     OTPResponse,
+    PasswordChangeVerifyOTPRequest,
+    PasswordChangeVerifyOTPResponse,
 )
 from app.core.security import (
     verify_password,
@@ -30,6 +32,7 @@ from app.core.security import (
     create_refresh_token,
     decode_token,
     generate_password_reset_token,
+    create_password_change_verification_token,
     _get_utc_now,
     validate_password_strength,
 )
@@ -85,6 +88,50 @@ def _create_and_send_otp(db: Session, user: User) -> EmailVerificationOTP:
     return otp
 
 
+def _dispatch_password_change_otp(*, user: User, otp_code: str) -> bool:
+    """
+    Send password-change OTP via email (Gmail SMTP) or log for SMS placeholder.
+    Failures are logged without raising — the OTP request flow continues.
+    """
+    if user.phone and not user.email:
+        logger.info(
+            "SMS dispatch not configured — password-change OTP for user %s (phone=%s)",
+            user.id,
+            user.phone,
+        )
+        return False
+
+    if not user.email:
+        logger.warning("Cannot dispatch password-change OTP: user %s has no email", user.id)
+        return False
+
+    try:
+        sent = email_service.send_password_change_otp_email(
+            to_email=user.email,
+            otp_code=otp_code,
+            user_name=user.name,
+            expire_minutes=settings.CHANGE_PASSWORD_OTP_EXPIRE_MINUTES,
+        )
+        if sent:
+            logger.info("Password-change OTP email dispatched to %s", user.email)
+        else:
+            logger.error(
+                "Password-change OTP email failed for user %s (%s) — check SMTP settings",
+                user.id,
+                user.email,
+            )
+        return sent
+    except Exception as exc:
+        logger.error(
+            "Unexpected error dispatching password-change OTP to %s: %s: %s",
+            user.email,
+            type(exc).__name__,
+            exc,
+            exc_info=True,
+        )
+        return False
+
+
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 @limiter.limit("10/minute")
 async def register(
@@ -125,7 +172,7 @@ async def register(
         name=user_data.name,
         phone=user_data.phone,
         password_hash=hashed_password,
-        role=user_data.role,
+        role=UserRole.CUSTOMER,
         is_verified=False,
         is_active=True,
     )
@@ -495,6 +542,104 @@ async def reset_password(
     db.commit()
 
     return {"message": "Password has been reset successfully"}
+
+
+@router.post("/password-reset/request-otp", response_model=OTPResponse)
+@limiter.limit("5/hour")
+async def request_password_change_otp(
+    request: Request,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Generate a 6-digit OTP for an authenticated user changing their password."""
+    db.query(PasswordResetOTP).filter(
+        PasswordResetOTP.user_id == current_user.id,
+        PasswordResetOTP.used == False,
+    ).update({"used": True})
+    db.commit()
+
+    otp_code = PasswordResetOTP.generate_otp_code()
+    expires_at = datetime.utcnow() + timedelta(minutes=settings.CHANGE_PASSWORD_OTP_EXPIRE_MINUTES)
+
+    db_otp = PasswordResetOTP(
+        user_id=current_user.id,
+        email=current_user.email,
+        otp_code=otp_code,
+        expires_at=expires_at,
+    )
+    db.add(db_otp)
+    db.commit()
+
+    _dispatch_password_change_otp(user=current_user, otp_code=otp_code)
+
+    return OTPResponse(
+        message="Verification code sent successfully",
+        expires_in_seconds=settings.CHANGE_PASSWORD_OTP_EXPIRE_MINUTES * 60,
+    )
+
+
+@router.post("/password-reset/verify-otp", response_model=PasswordChangeVerifyOTPResponse)
+@limiter.limit("10/minute")
+async def verify_password_change_otp(
+    request: Request,
+    body: PasswordChangeVerifyOTPRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Verify OTP and return a short-lived token to authorize the password change."""
+    db_otp = (
+        db.query(PasswordResetOTP)
+        .filter(
+            PasswordResetOTP.user_id == current_user.id,
+            PasswordResetOTP.otp_code == body.otp_code,
+            PasswordResetOTP.used == False,
+        )
+        .order_by(PasswordResetOTP.created_at.desc())
+        .first()
+    )
+
+    if not db_otp:
+        latest_otp = (
+            db.query(PasswordResetOTP)
+            .filter(
+                PasswordResetOTP.user_id == current_user.id,
+                PasswordResetOTP.used == False,
+            )
+            .order_by(PasswordResetOTP.created_at.desc())
+            .first()
+        )
+        if latest_otp:
+            latest_otp.attempts += 1
+            if latest_otp.attempts >= 5:
+                latest_otp.used = True
+                db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Too many failed attempts. Please request a new verification code.",
+                )
+            db.commit()
+
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired verification code",
+        )
+
+    if db_otp.is_expired():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification code has expired. Please request a new one.",
+        )
+
+    verification_token = create_password_change_verification_token(
+        user_id=current_user.id,
+        otp_id=db_otp.id,
+    )
+
+    return PasswordChangeVerifyOTPResponse(
+        message="Verification successful. You may now set a new password.",
+        verification_token=verification_token,
+        expires_in_seconds=settings.CHANGE_PASSWORD_VERIFICATION_TOKEN_EXPIRE_MINUTES * 60,
+    )
 
 
 @router.get("/me", response_model=UserResponse)

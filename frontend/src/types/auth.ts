@@ -47,8 +47,19 @@ export interface UpdateProfileData {
 }
 
 export interface ChangePasswordData {
-  current_password: string;
+  current_password?: string;
+  verification_token?: string;
   new_password: string;
+}
+
+export interface PasswordChangeVerifyOTPData {
+  otp_code: string;
+}
+
+export interface PasswordChangeVerifyOTPResponse {
+  message: string;
+  verification_token: string;
+  expires_in_seconds: number;
 }
 
 export interface ApiResponse<T> {

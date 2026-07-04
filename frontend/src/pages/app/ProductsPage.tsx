@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { SlidersHorizontal, X, Package } from 'lucide-react';
 import { ProductCard } from '@/components/products';
@@ -9,7 +9,6 @@ import { useCartStore } from '@/stores/cartStore';
 import { useToast } from '@/components/ui';
 import { StickyHeader } from '@/components/layouts';
 
-// Category slug to name mapping
 const categorySlugMap: Record<string, string> = {
   electronics: 'إلكترونيات',
   clothing: 'ملابس',
@@ -18,6 +17,10 @@ const categorySlugMap: Record<string, string> = {
   accessories: 'أكسسوارات',
   other: 'أخرى',
 };
+
+function resolveCategoryName(value: string): string {
+  return categorySlugMap[value] ?? value;
+}
 
 export const ProductsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -31,14 +34,25 @@ export const ProductsPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
 
-  // Fetch products from API
+  const selectedCategories = useMemo(
+    () => searchParams.getAll('category').map(resolveCategoryName),
+    [searchParams]
+  );
+
+  useEffect(() => {
+    productService
+      .getCategories()
+      .then((cats) => setCategories(cats.map((c) => c.name)))
+      .catch(() => setCategories([]));
+  }, []);
+
   useEffect(() => {
     const fetchProducts = async () => {
       try {
         setIsLoading(true);
-        const categoryParam = searchParams.get('category');
         const storeId = searchParams.get('store_id');
         const search = searchParams.get('search');
+        const categoryParams = searchParams.getAll('category').map(resolveCategoryName);
         let fetchedProducts: Product[];
 
         if (search) {
@@ -46,23 +60,16 @@ export const ProductsPage: React.FC = () => {
           fetchedProducts = await productService.getProducts(search);
         } else if (storeId) {
           fetchedProducts = await productService.getProductsByStore(parseInt(storeId));
-        } else if (categoryParam) {
-          // Pass the category param as-is (could be Arabic name or English slug)
-          // The backend will filter by exact match
-          fetchedProducts = await productService.getProductsByCategory(categoryParam);
+        } else if (categoryParams.length > 0) {
+          fetchedProducts = await productService.getProductsByCategories(categoryParams);
         } else {
           fetchedProducts = await productService.getProducts();
         }
 
         setProducts(fetchedProducts);
-
-        // Extract unique categories from products
-        const uniqueCategories = Array.from(new Set(fetchedProducts.map((p) => p.category)));
-        setCategories(uniqueCategories);
       } catch (error) {
         console.error('Failed to fetch products:', error);
         setProducts([]);
-        setCategories([]);
       } finally {
         setIsLoading(false);
       }
@@ -71,17 +78,9 @@ export const ProductsPage: React.FC = () => {
     fetchProducts();
   }, [searchParams]);
 
-  // Get category from URL query param
-  const categoryParam = searchParams.get('category');
-  // Check if it's a slug (English) or actual category name (Arabic)
-  const isSlug = categoryParam && categorySlugMap[categoryParam];
-  const selectedCategory = isSlug ? categorySlugMap[categoryParam!] : categoryParam;
-
-  // Filter and sort products
   const filteredProducts = useMemo(() => {
     let result = [...products];
 
-    // Filter by search query
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase();
       result = result.filter(
@@ -91,12 +90,10 @@ export const ProductsPage: React.FC = () => {
       );
     }
 
-    // Filter by category - match against the Arabic category name
-    if (selectedCategory) {
-      result = result.filter((p) => p.category === selectedCategory);
+    if (selectedCategories.length > 0) {
+      result = result.filter((p) => selectedCategories.includes(p.category));
     }
 
-    // Sort
     switch (sortBy) {
       case 'price-asc':
         result.sort((a, b) => a.price - b.price);
@@ -112,7 +109,34 @@ export const ProductsPage: React.FC = () => {
     }
 
     return result;
-  }, [selectedCategory, sortBy, products, searchQuery]);
+  }, [selectedCategories, sortBy, products, searchQuery]);
+
+  const updateSearchParams = useCallback(
+    (mutate: (params: URLSearchParams) => void) => {
+      const next = new URLSearchParams(searchParams);
+      mutate(next);
+      const qs = next.toString();
+      navigate(qs ? `/products?${qs}` : '/products');
+    },
+    [navigate, searchParams]
+  );
+
+  const toggleCategory = (category: string) => {
+    updateSearchParams((params) => {
+      const current = params.getAll('category').map(resolveCategoryName);
+      params.delete('category');
+      const next = current.includes(category)
+        ? current.filter((c) => c !== category)
+        : [...current, category];
+      next.forEach((c) => params.append('category', c));
+    });
+  };
+
+  const clearCategoryFilter = () => {
+    updateSearchParams((params) => {
+      params.delete('category');
+    });
+  };
 
   const handleAddToCart = (productId: number) => {
     const product = products.find((p) => p.id === productId);
@@ -135,37 +159,30 @@ export const ProductsPage: React.FC = () => {
     );
   };
 
-  const clearCategoryFilter = () => {
-    navigate('/products');
-  };
-
   return (
-    <div>
-      {/* Sticky Header with Search */}
+    <div className="-mx-3 sm:-mx-4">
       <StickyHeader
         title="المنتجات"
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         placeholder="البحث عن المنتجات..."
         icon={<Package className="w-5 h-5 text-light-heading dark:text-dark-heading" />}
+        showActions
       />
 
-      {/* Main Content */}
-      <div className="px-4 py-4 space-y-3">
-        {/* Filter & Sort Row */}
-        <div className="flex items-center gap-2">
-          {/* Category Filter Badge */}
-          {selectedCategory && (
+      <div className="px-3 sm:px-4 py-3 sm:py-4 space-y-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          {selectedCategories.map((category) => (
             <button
-              onClick={clearCategoryFilter}
+              key={category}
+              onClick={() => toggleCategory(category)}
               className="flex items-center gap-1 px-2.5 py-1.5 bg-light-border dark:bg-dark-border text-light-heading dark:text-dark-heading rounded-md text-xs font-medium hover:bg-light-heading/10 dark:hover:bg-dark-heading/10 transition-colors"
             >
               <X className="w-3 h-3" />
-              <span>{selectedCategory}</span>
+              <span>{category}</span>
             </button>
-          )}
+          ))}
 
-          {/* Sort Dropdown */}
           <div className="relative ml-auto">
             <select
               className="appearance-none bg-light-border dark:bg-dark-bg border border-light-border dark:border-dark-border rounded-md pl-8 pr-2.5 py-1.5 text-xs text-light-text dark:text-dark-text focus:outline-none focus:ring-1 focus:ring-light-heading cursor-pointer transition-all"
@@ -181,48 +198,52 @@ export const ProductsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Category Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide">
-          <button
-            onClick={clearCategoryFilter}
-            className={`px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
-              !selectedCategory
-                ? 'bg-gradient-to-r from-[#6EE7E7] to-[#A78BFA] text-white'
-                : 'bg-light-bg dark:bg-dark-bg border border-light-border dark:border-dark-border text-light-text dark:text-dark-text hover:bg-light-border dark:hover:bg-dark-border'
-            }`}
-          >
-            الكل
-          </button>
-          {categories.map((category) => (
+        <div>
+          <p className="text-xs text-light-secondaryText dark:text-dark-text mb-2">
+            يمكنك اختيار أكثر من تصنيف
+          </p>
+          <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide">
             <button
-              key={category}
-              onClick={() => {
-                navigate(`/products?category=${encodeURIComponent(category)}`);
-              }}
-              className={`px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
-                selectedCategory === category
+              onClick={clearCategoryFilter}
+              className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
+                selectedCategories.length === 0
                   ? 'bg-gradient-to-r from-[#6EE7E7] to-[#A78BFA] text-white'
                   : 'bg-light-bg dark:bg-dark-bg border border-light-border dark:border-dark-border text-light-text dark:text-dark-text hover:bg-light-border dark:hover:bg-dark-border'
               }`}
             >
-              {category}
+              الكل
             </button>
-          ))}
+            {categories.map((category) => {
+              const isSelected = selectedCategories.includes(category);
+              return (
+                <button
+                  key={category}
+                  onClick={() => toggleCategory(category)}
+                  className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
+                    isSelected
+                      ? 'bg-gradient-to-r from-[#6EE7E7] to-[#A78BFA] text-white'
+                      : 'bg-light-bg dark:bg-dark-bg border border-light-border dark:border-dark-border text-light-text dark:text-dark-text hover:bg-light-border dark:hover:bg-dark-border'
+                  }`}
+                >
+                  {category}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Products Grid */}
         {isLoading ? (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3 md:gap-4">
             {Array.from({ length: 10 }).map((_, i) => (
               <ProductCardSkeleton key={i} />
             ))}
           </div>
         ) : filteredProducts.length === 0 ? (
           <div className="text-center py-12">
-            <p className="text-light-secondaryText text-lg">لا توجد منتجات بعد</p>
+            <p className="text-light-secondaryText text-base sm:text-lg">لا توجد منتجات بعد</p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3 md:gap-4">
             {filteredProducts.map((product) => (
               <ProductCard
                 key={product.id}

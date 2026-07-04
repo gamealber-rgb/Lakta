@@ -1,4 +1,5 @@
 import type { CartItem } from '@/stores/cartStore';
+import { formatPrice } from '@/utils/currency';
 
 export interface CheckoutFormData {
   fullName: string;
@@ -40,13 +41,19 @@ export const generateWhatsAppMessage = (
   message += `*المنتجات:*\n`;
   items.forEach((item, index) => {
     message += `${index + 1}. ${item.name}\n`;
-    message += `   الكمية: ${item.quantity} × ${item.price} ر.س\n`;
-    message += `   المجموع: ${item.quantity * item.price} ر.س\n`;
+    message += `   الكمية: ${item.quantity} × ${formatPrice(item.price)}\n`;
+    if (item.selectedSize) {
+      message += `   القياس: ${item.selectedSize}\n`;
+    }
+    if (item.selectedColor) {
+      message += `   اللون: ${item.selectedColor}\n`;
+    }
+    message += `   المجموع: ${formatPrice(item.quantity * item.price)}\n`;
   });
   message += `\n`;
 
   // Total
-  message += `*المجموع الكلي: ${total} ر.س*\n\n`;
+  message += `*المجموع الكلي: ${formatPrice(total)}*\n\n`;
 
   // Payment Method
   message += `*طريقة الدفع:* دفع نقدي عند الاستلام 💵\n\n`;

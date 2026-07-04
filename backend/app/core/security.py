@@ -117,3 +117,29 @@ def generate_password_reset_token() -> str:
     """Generate a secure random token for password reset."""
     import secrets
     return secrets.token_urlsafe(32)
+
+
+def create_password_change_verification_token(user_id: int, otp_id: int) -> str:
+    """Create a short-lived JWT authorizing a password change after OTP verification."""
+    expire = _get_utc_now() + timedelta(minutes=settings.CHANGE_PASSWORD_VERIFICATION_TOKEN_EXPIRE_MINUTES)
+    to_encode = {
+        "sub": str(user_id),
+        "user_id": user_id,
+        "otp_id": otp_id,
+        "type": "password_change",
+        "exp": expire,
+    }
+    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def decode_password_change_token(token: str) -> Optional[dict]:
+    """Decode and validate a password-change verification JWT."""
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        if payload.get("type") != "password_change":
+            return None
+        if payload.get("user_id") is None or payload.get("otp_id") is None:
+            return None
+        return payload
+    except JWTError:
+        return None

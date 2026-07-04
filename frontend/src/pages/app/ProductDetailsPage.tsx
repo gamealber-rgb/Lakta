@@ -3,14 +3,18 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ChevronLeft, ShoppingCart, Heart, Package, Tag, Truck, Shield } from 'lucide-react';
 import { productService, Product } from '@/services/productService';
 import { ProductCardSkeleton } from '@/components/ui';
+import { ProductVariantPicker } from '@/components/products';
 import { useCartStore } from '@/stores/cartStore';
 import { useFavoritesStore } from '@/stores/favoritesStore';
 import { useToast } from '@/components/ui';
+import { formatPrice, FREE_SHIPPING_THRESHOLD } from '@/utils/currency';
+import { formatWarranty } from '@/utils/shipping';
+import { productHasVariants } from '@/utils/productVariants';
 
 export const ProductDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { success } = useToast();
+  const { success, error } = useToast();
   const { addToCart, isInCart: checkIsInCart } = useCartStore();
   const { toggleFavorite, favoriteIds } = useFavoritesStore();
 
@@ -18,6 +22,8 @@ export const ProductDetailsPage: React.FC = () => {
   const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [productIsInCart, setProductIsInCart] = useState(false);
+  const [selectedSize, setSelectedSize] = useState<string>();
+  const [selectedColor, setSelectedColor] = useState<string>();
 
   useEffect(() => {
     const fetchProduct = async () => {
@@ -27,7 +33,9 @@ export const ProductDetailsPage: React.FC = () => {
         setIsLoading(true);
         const fetchedProduct = await productService.getProduct(Number(id));
         setProduct(fetchedProduct);
-        setProductIsInCart(checkIsInCart(fetchedProduct.id));
+        setSelectedSize(undefined);
+        setSelectedColor(undefined);
+        setProductIsInCart(false);
 
         // Fetch related products from same category
         const allProducts = await productService.getProducts();
@@ -49,15 +57,34 @@ export const ProductDetailsPage: React.FC = () => {
     };
 
     fetchProduct();
-  }, [id, checkIsInCart]);
+  }, [id]);
+
+  useEffect(() => {
+    if (!product) return;
+    setProductIsInCart(checkIsInCart(product.id, selectedSize, selectedColor));
+  }, [product, selectedSize, selectedColor, checkIsInCart]);
 
   const isFavorite = product ? favoriteIds.includes(product.id) : false;
 
+  const isOutOfStock = product?.inStock === false;
+
   const handleAddToCart = () => {
-    if (product) {
-      addToCart(product);
-      success('تم إضافة المنتج إلى السلة', 'تمت الإضافة');
+    if (!product || isOutOfStock) return;
+
+    const hasVariants = productHasVariants(product);
+    if (hasVariants) {
+      if (product.availableSizes?.length && !selectedSize) {
+        error('يرجى اختيار القياس', 'حقل مطلوب');
+        return;
+      }
+      if (product.availableColors?.length && !selectedColor) {
+        error('يرجى اختيار اللون', 'حقل مطلوب');
+        return;
+      }
     }
+
+    addToCart(product, { selectedSize, selectedColor });
+    success('تم إضافة المنتج إلى السلة', 'تمت الإضافة');
   };
 
   const handleFavoriteToggle = () => {
@@ -99,7 +126,10 @@ export const ProductDetailsPage: React.FC = () => {
     );
   }
 
-  const hasDiscount = product.originalPrice !== undefined && product.originalPrice > product.price;
+  const hasDiscount =
+    !isOutOfStock &&
+    product.originalPrice !== undefined &&
+    product.originalPrice > product.price;
   const discountPercentage = hasDiscount && product.originalPrice
     ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
     : 0;
@@ -125,6 +155,11 @@ export const ProductDetailsPage: React.FC = () => {
               alt={product.name}
               className="w-full h-full object-cover"
             />
+            {isOutOfStock && (
+              <span className="absolute top-4 right-4 bg-slate-700 text-white text-sm font-bold px-3 py-1 rounded-full">
+                نفذت الكمية
+              </span>
+            )}
             {hasDiscount && (
               <span className="absolute top-4 right-4 bg-red-500 text-white text-sm font-bold px-3 py-1 rounded-full">
                 -{discountPercentage}%
@@ -141,23 +176,47 @@ export const ProductDetailsPage: React.FC = () => {
             </div>
 
             {/* Title */}
-            <h1 className="text-2xl md:text-3xl font-bold text-light-heading dark:text-dark-heading mb-4">
+            <h1 className="text-2xl md:text-3xl font-bold text-light-heading dark:text-dark-heading mb-2">
               {product.name}
             </h1>
+
+            <div className="mb-4">
+              {isOutOfStock ? (
+                <span className="inline-flex items-center rounded-full bg-red-50 dark:bg-red-900/20 px-3 py-1 text-sm font-medium text-red-700 dark:text-red-400">
+                  نفذت الكمية
+                </span>
+              ) : (
+                <span className="inline-flex items-center rounded-full bg-emerald-50 dark:bg-emerald-900/20 px-3 py-1 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+                  متوفر في المتجر
+                </span>
+              )}
+            </div>
 
             {/* Price */}
             <div className="mb-6">
               <div className="flex items-center gap-3">
                 <span className="text-3xl font-bold text-light-price dark:text-dark-link">
-                  {product.price} ر.س
+                  {formatPrice(product.price)}
                 </span>
                 {hasDiscount && (
                   <span className="text-xl text-light-secondaryText dark:text-dark-text line-through">
-                    {product.originalPrice} ر.س
+                    {formatPrice(product.originalPrice!)}
                   </span>
                 )}
               </div>
             </div>
+
+            {productHasVariants(product) && (
+              <ProductVariantPicker
+                sizes={product.availableSizes}
+                colors={product.availableColors}
+                material={product.material}
+                selectedSize={selectedSize}
+                selectedColor={selectedColor}
+                onSizeChange={setSelectedSize}
+                onColorChange={setSelectedColor}
+              />
+            )}
 
             {/* Description */}
             {product.description && (
@@ -170,30 +229,40 @@ export const ProductDetailsPage: React.FC = () => {
             )}
 
             {/* Features */}
-            <div className="grid grid-cols-2 gap-4 mb-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
               <div className="flex items-center gap-2 text-light-secondaryText dark:text-dark-text">
-                <Truck className="w-5 h-5 text-light-heading dark:text-dark-heading" />
-                <span className="text-sm">شحن مجاني</span>
+                <Truck className="w-5 h-5 text-light-heading dark:text-dark-heading shrink-0" />
+                <span className="text-sm">
+                  شحن مجاني للطلبات فوق {formatPrice(FREE_SHIPPING_THRESHOLD)}
+                </span>
               </div>
-              <div className="flex items-center gap-2 text-light-secondaryText dark:text-dark-text">
-                <Shield className="w-5 h-5 text-light-heading dark:text-dark-heading" />
-                <span className="text-sm">ضمان سنة</span>
-              </div>
+              {product.hasWarranty && product.warrantyPeriod && product.warrantyUnit && (
+                <div className="flex items-center gap-2 text-light-secondaryText dark:text-dark-text">
+                  <Shield className="w-5 h-5 text-light-heading dark:text-dark-heading shrink-0" />
+                  <span className="text-sm">
+                    {formatWarranty(product.warrantyPeriod, product.warrantyUnit)}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Actions */}
             <div className="flex gap-3 mt-auto">
               <button
                 onClick={handleAddToCart}
-                disabled={productIsInCart}
+                disabled={productIsInCart || isOutOfStock}
                 className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-lg font-medium transition-colors ${
-                  productIsInCart
-                    ? 'bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-500'
-                    : 'bg-gradient-to-r from-[#6EE7E7] to-[#A78BFA] text-white hover:opacity-90'
+                  isOutOfStock
+                    ? 'bg-slate-200 dark:bg-slate-700/50 text-slate-500 cursor-not-allowed'
+                    : productIsInCart
+                      ? 'bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-500'
+                      : 'bg-gradient-to-r from-[#6EE7E7] to-[#A78BFA] text-white hover:opacity-90'
                 }`}
               >
                 <ShoppingCart className="w-5 h-5" />
-                <span>{productIsInCart ? 'في السلة' : 'أضف للسلة'}</span>
+                <span>
+                  {isOutOfStock ? 'نفذت الكمية' : productIsInCart ? 'في السلة' : 'أضف للسلة'}
+                </span>
               </button>
               <button
                 onClick={handleFavoriteToggle}
@@ -241,7 +310,7 @@ export const ProductDetailsPage: React.FC = () => {
                     {relatedProduct.name}
                   </h3>
                   <span className="text-light-price dark:text-dark-link font-bold">
-                    {relatedProduct.price} ر.س
+                    {formatPrice(relatedProduct.price)}
                   </span>
                 </div>
               </div>

@@ -11,6 +11,9 @@ import { TrendingUp, Star } from 'lucide-react';
 
 type FilterType = 'all' | 'popular' | 'best-selling';
 
+const productGridClass =
+  'grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3 md:gap-4';
+
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
   const { toggleFavorite, favoriteIds } = useFavoritesStore();
@@ -25,12 +28,11 @@ export const HomePage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
 
-  // Fetch products from API
   useEffect(() => {
     const fetchProducts = async () => {
       try {
         setIsLoading(true);
-        const [featured, newArrivals, all, popular, bestSelling] = await Promise.all([
+        const [featured, newArrivalsData, all, popular, bestSelling] = await Promise.all([
           productService.getFeaturedProducts().catch(() => []),
           productService.getNewArrivals(10).catch(() => []),
           productService.getProducts().catch(() => []),
@@ -38,7 +40,7 @@ export const HomePage: React.FC = () => {
           productService.getBestSellingProducts(10).catch(() => []),
         ]);
         setFeaturedProducts(featured);
-        setNewArrivals(newArrivals);
+        setNewArrivals(newArrivalsData);
         setAllProducts(all);
         setPopularProducts(popular);
         setBestSellingProducts(bestSelling);
@@ -78,11 +80,9 @@ export const HomePage: React.FC = () => {
     navigate(`/products/${productId}`);
   };
 
-  // Filter products based on search and active filter
   const displayedProducts = useMemo(() => {
     let result: Product[] = [];
 
-    // Apply filter
     switch (activeFilter) {
       case 'popular':
         result = popularProducts;
@@ -94,7 +94,6 @@ export const HomePage: React.FC = () => {
         result = allProducts;
     }
 
-    // Apply search filter
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase();
       result = result.filter(
@@ -118,207 +117,151 @@ export const HomePage: React.FC = () => {
     setSearchQuery('');
   };
 
+  const renderProductGrid = (items: Product[], skeletonCount: number) => {
+    if (isLoading) {
+      return (
+        <div className={productGridClass}>
+          {Array.from({ length: skeletonCount }).map((_, i) => (
+            <ProductCardSkeleton key={i} />
+          ))}
+        </div>
+      );
+    }
+
+    if (items.length === 0) {
+      return (
+        <div className="text-center py-8 bg-light-bg dark:bg-dark-bg rounded-lg">
+          <p className="text-sm sm:text-base text-light-secondaryText dark:text-dark-text">
+            لا توجد منتجات بعد
+          </p>
+        </div>
+      );
+    }
+
+    return (
+      <div className={productGridClass}>
+        {items.map((product) => (
+          <ProductCard
+            key={product.id}
+            product={product}
+            isFavorite={favoriteIds.includes(product.id)}
+            onFavoriteToggle={handleFavoriteToggle}
+            onAddToCart={handleAddToCart}
+            onClick={() => handleProductClick(product.id)}
+          />
+        ))}
+      </div>
+    );
+  };
+
+  const filterButtonClass = (active: boolean) =>
+    `px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
+      active
+        ? 'bg-gradient-to-r from-[#6EE7E7] to-[#A78BFA] text-white'
+        : 'bg-light-bg dark:bg-dark-bg border border-light-border dark:border-dark-border text-light-text dark:text-dark-text hover:bg-light-border dark:hover:bg-dark-border'
+    }`;
+
   return (
-    <div>
-      {/* Sticky Header with Search */}
+    <div className="-mx-3 sm:-mx-4">
       <StickyHeader
         title="لقطة"
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onSearchSubmit={handleSearchSubmit}
         placeholder="ابحث عن المنتجات..."
+        showActions
       />
 
-      {/* Main Content */}
-      <div className="px-4 py-4 space-y-4">
-        {/* Filter Buttons */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide">
-          <button
-            onClick={() => setActiveFilter('all')}
-            className={`px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
-              activeFilter === 'all'
-                ? 'bg-gradient-to-r from-[#6EE7E7] to-[#A78BFA] text-white'
-                : 'bg-light-bg dark:bg-dark-bg border border-light-border dark:border-dark-border text-light-text dark:text-dark-text hover:bg-light-border dark:hover:bg-dark-border'
-            }`}
-          >
+      <div className="px-3 sm:px-4 py-3 sm:py-4 space-y-5 sm:space-y-6">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-hide -mx-1 px-1">
+          <button onClick={() => setActiveFilter('all')} className={filterButtonClass(activeFilter === 'all')}>
             الكل
           </button>
           <button
             onClick={() => setActiveFilter('popular')}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
-              activeFilter === 'popular'
-                ? 'bg-gradient-to-r from-[#6EE7E7] to-[#A78BFA] text-white'
-                : 'bg-light-bg dark:bg-dark-bg border border-light-border dark:border-dark-border text-light-text dark:text-dark-text hover:bg-light-border dark:hover:bg-dark-border'
-            }`}
+            className={`flex items-center gap-1.5 ${filterButtonClass(activeFilter === 'popular')}`}
           >
-            <TrendingUp className="w-3.5 h-3.5" />
+            <TrendingUp className="w-3.5 h-3.5 shrink-0" />
             <span>الأكثر مشاهدة</span>
           </button>
           <button
             onClick={() => setActiveFilter('best-selling')}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
-              activeFilter === 'best-selling'
-                ? 'bg-gradient-to-r from-[#6EE7E7] to-[#A78BFA] text-white'
-                : 'bg-light-bg dark:bg-dark-bg border border-light-border dark:border-dark-border text-light-text dark:text-dark-text hover:bg-light-border dark:hover:bg-dark-border'
-            }`}
+            className={`flex items-center gap-1.5 ${filterButtonClass(activeFilter === 'best-selling')}`}
           >
-            <Star className="w-3.5 h-3.5" />
+            <Star className="w-3.5 h-3.5 shrink-0" />
             <span>الأكثر مبيعاً</span>
           </button>
         </div>
 
-        {/* Search Results */}
         {searchQuery && (
           <section>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-light-heading dark:text-dark-heading">
+            <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+              <h2 className="text-base sm:text-lg font-bold text-light-heading dark:text-dark-heading truncate">
                 نتائج البحث ({displayedProducts.length})
               </h2>
               <button
                 onClick={clearSearch}
-                className="text-sm text-light-link dark:text-dark-link hover:text-light-heading dark:hover:text-dark-heading font-medium"
+                className="text-xs sm:text-sm text-light-link dark:text-dark-link hover:text-light-heading dark:hover:text-dark-heading font-medium shrink-0"
               >
                 مسح البحث
               </button>
             </div>
-            {isLoading ? (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <ProductCardSkeleton key={i} />
-                ))}
-              </div>
-            ) : displayedProducts.length === 0 ? (
-              <div className="text-center py-8 bg-light-bg dark:bg-dark-bg rounded-lg">
-                <p className="text-light-secondaryText dark:text-dark-text">لا توجد نتائج مطابقة لبحثك</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {displayedProducts.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    isFavorite={favoriteIds.includes(product.id)}
-                    onFavoriteToggle={handleFavoriteToggle}
-                    onAddToCart={handleAddToCart}
-                    onClick={() => handleProductClick(product.id)}
-                  />
-                ))}
-              </div>
-            )}
+            {renderProductGrid(displayedProducts, 4)}
           </section>
         )}
 
-        {/* Products Grid (when no search) */}
         {!searchQuery && (
           <section>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-light-heading dark:text-dark-heading">
+            <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+              <h2 className="text-base sm:text-lg font-bold text-light-heading dark:text-dark-heading truncate">
                 {activeFilter === 'popular'
                   ? 'الأكثر مشاهدة'
                   : activeFilter === 'best-selling'
                   ? 'الأكثر مبيعاً'
                   : 'جميع المنتجات'}
               </h2>
-              <Link to="/products" className="text-sm text-light-link dark:text-dark-link hover:text-light-heading dark:hover:text-dark-heading font-medium">
+              <Link
+                to="/products"
+                className="text-xs sm:text-sm text-light-link dark:text-dark-link hover:text-light-heading dark:hover:text-dark-heading font-medium shrink-0"
+              >
                 عرض الكل
               </Link>
             </div>
-            {isLoading ? (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <ProductCardSkeleton key={i} />
-                ))}
-              </div>
-            ) : displayedProducts.length === 0 ? (
-              <div className="text-center py-8 bg-light-bg dark:bg-dark-bg rounded-lg">
-                <p className="text-light-secondaryText dark:text-dark-text">لا توجد منتجات بعد</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {displayedProducts.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    isFavorite={favoriteIds.includes(product.id)}
-                    onFavoriteToggle={handleFavoriteToggle}
-                    onAddToCart={handleAddToCart}
-                    onClick={() => handleProductClick(product.id)}
-                  />
-                ))}
-              </div>
-            )}
+            {renderProductGrid(displayedProducts, 8)}
           </section>
         )}
 
-        {/* Featured Products */}
         {activeFilter === 'all' && !searchQuery && (
           <section>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-light-heading dark:text-dark-heading">المنتجات المميزة</h2>
-              <Link to="/products" className="text-sm text-light-link dark:text-dark-link hover:text-light-heading dark:hover:text-dark-heading font-medium">
+            <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+              <h2 className="text-base sm:text-lg font-bold text-light-heading dark:text-dark-heading truncate">
+                المنتجات المميزة
+              </h2>
+              <Link
+                to="/products"
+                className="text-xs sm:text-sm text-light-link dark:text-dark-link hover:text-light-heading dark:hover:text-dark-heading font-medium shrink-0"
+              >
                 عرض الكل
               </Link>
             </div>
-            {isLoading ? (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <ProductCardSkeleton key={i} />
-                ))}
-              </div>
-            ) : featuredProducts.length === 0 ? (
-              <div className="text-center py-8">
-                <p className="text-gray-500 dark:text-gray-400">لا توجد منتجات مميزة بعد</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {featuredProducts.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    isFavorite={favoriteIds.includes(product.id)}
-                    onFavoriteToggle={handleFavoriteToggle}
-                    onAddToCart={handleAddToCart}
-                    onClick={() => handleProductClick(product.id)}
-                  />
-                ))}
-              </div>
-            )}
+            {renderProductGrid(featuredProducts, 4)}
           </section>
         )}
 
-        {/* New Arrivals */}
         {activeFilter === 'all' && !searchQuery && (
           <section>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-light-heading dark:text-dark-heading">وصل حديثاً</h2>
-              <Link to="/products" className="text-sm text-light-link dark:text-dark-link hover:text-light-heading dark:hover:text-dark-heading font-medium">
+            <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+              <h2 className="text-base sm:text-lg font-bold text-light-heading dark:text-dark-heading truncate">
+                وصل حديثاً
+              </h2>
+              <Link
+                to="/products"
+                className="text-xs sm:text-sm text-light-link dark:text-dark-link hover:text-light-heading dark:hover:text-dark-heading font-medium shrink-0"
+              >
                 عرض الكل
               </Link>
             </div>
-            {isLoading ? (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <ProductCardSkeleton key={i} />
-                ))}
-              </div>
-            ) : newArrivals.length === 0 ? (
-              <div className="text-center py-8">
-                <p className="text-light-secondaryText dark:text-dark-text">لا توجد منتجات جديدة بعد</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {newArrivals.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    isFavorite={favoriteIds.includes(product.id)}
-                    onFavoriteToggle={handleFavoriteToggle}
-                    onAddToCart={handleAddToCart}
-                    onClick={() => handleProductClick(product.id)}
-                  />
-                ))}
-              </div>
-            )}
+            {renderProductGrid(newArrivals, 4)}
           </section>
         )}
       </div>

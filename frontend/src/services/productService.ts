@@ -1,4 +1,5 @@
 import apiClient from './api';
+import type { ProductColorOption } from '@/utils/productVariants';
 
 export interface Product {
   id: number;
@@ -9,6 +10,38 @@ export interface Product {
   originalPrice?: number;
   description?: string;
   store_id?: number | null;
+  hasWarranty?: boolean;
+  warrantyPeriod?: number;
+  warrantyUnit?: 'months' | 'years';
+  availableSizes?: string[];
+  availableColors?: ProductColorOption[];
+  inStock?: boolean;
+  material?: string;
+}
+
+function mapProduct(raw: Record<string, unknown>): Product {
+  return {
+    id: raw.id as number,
+    name: raw.name as string,
+    price: raw.price as number,
+    image: raw.image as string,
+    category: raw.category as string,
+    description: raw.description as string | undefined,
+    originalPrice: (raw.original_price ?? raw.originalPrice) as number | undefined,
+    store_id: (raw.store_id as number | null | undefined) ?? null,
+    hasWarranty: Boolean(raw.has_warranty ?? raw.hasWarranty),
+    warrantyPeriod: (raw.warranty_period ?? raw.warrantyPeriod) as number | undefined,
+    warrantyUnit: (raw.warranty_unit ?? raw.warrantyUnit) as 'months' | 'years' | undefined,
+    availableSizes: (raw.available_sizes ?? raw.availableSizes) as string[] | undefined,
+    availableColors: (raw.available_colors ?? raw.availableColors) as ProductColorOption[] | undefined,
+    material: raw.material as string | undefined,
+    inStock: raw.in_stock !== undefined ? Boolean(raw.in_stock) : raw.inStock !== undefined ? Boolean(raw.inStock) : true,
+  };
+}
+
+function mapProducts(data: unknown): Product[] {
+  if (!Array.isArray(data)) return [];
+  return data.map((item) => mapProduct(item as Record<string, unknown>));
 }
 
 export interface PopularProduct extends Product {
@@ -33,6 +66,9 @@ export interface ProductCreateData {
   category: string;
   description?: string;
   original_price?: number;
+  has_warranty?: boolean;
+  warranty_period?: number;
+  warranty_unit?: 'months' | 'years';
   store_id?: number | null;
 }
 
@@ -53,84 +89,77 @@ export interface Order {
 }
 
 export const productService = {
-  // Get all products with optional search
   getProducts: async (search?: string): Promise<Product[]> => {
     const url = search ? `/api/products?search=${encodeURIComponent(search)}` : '/api/products';
     const response = await apiClient.get(url);
-    return response.data;
+    return mapProducts(response.data);
   },
 
-  // Get products by category
-  getProductsByCategory: async (categorySlug: string): Promise<Product[]> => {
-    const response = await apiClient.get(`/api/products?category=${categorySlug}`);
-    return response.data;
+  getProductsByCategory: async (category: string): Promise<Product[]> => {
+    const response = await apiClient.get(`/api/products?category=${encodeURIComponent(category)}`);
+    return mapProducts(response.data);
   },
 
-  // Get products by store ID
+  getProductsByCategories: async (categories: string[]): Promise<Product[]> => {
+    const params = new URLSearchParams();
+    categories.forEach((category) => params.append('category', category));
+    const response = await apiClient.get(`/api/products?${params.toString()}`);
+    return mapProducts(response.data);
+  },
+
   getProductsByStore: async (storeId: number): Promise<Product[]> => {
     const response = await apiClient.get(`/api/products?store_id=${storeId}`);
-    return response.data;
+    return mapProducts(response.data);
   },
 
-  // Get single product by ID
   getProduct: async (id: number): Promise<Product> => {
     const response = await apiClient.get(`/api/products/${id}`);
-    return response.data;
+    return mapProduct(response.data);
   },
 
-  // Create a new product
   createProduct: async (product: ProductCreateData): Promise<Product> => {
     const response = await apiClient.post('/api/products', product);
-    return response.data;
+    return mapProduct(response.data);
   },
 
-  // Update a product
   updateProduct: async (id: number, product: ProductCreateData): Promise<Product> => {
     const response = await apiClient.put(`/api/products/${id}`, product);
-    return response.data;
+    return mapProduct(response.data);
   },
 
-  // Delete a product
   deleteProduct: async (id: number): Promise<void> => {
     await apiClient.delete(`/api/products/${id}`);
   },
 
-  // Get all categories
   getCategories: async (): Promise<Category[]> => {
-    const response = await apiClient.get('/api/categories');
+    const response = await apiClient.get('/api/products/categories');
     return response.data;
   },
 
-  // Get featured products
   getFeaturedProducts: async (): Promise<Product[]> => {
     const response = await apiClient.get('/api/products?featured=true');
-    return response.data;
+    return mapProducts(response.data);
   },
 
-  // Get new arrivals
   getNewArrivals: async (limit: number = 4): Promise<Product[]> => {
     const response = await apiClient.get(`/api/products?new_arrivals=true&limit=${limit}`);
-    return response.data;
+    return mapProducts(response.data);
   },
 
-  // Track product view
   trackProductView: async (productId: number): Promise<void> => {
     await apiClient.post(`/api/products/${productId}/view`);
   },
 
-  // Get most popular products
   getPopularProducts: async (limit: number = 10): Promise<PopularProduct[]> => {
     const response = await apiClient.get(`/api/products/popular?limit=${limit}`);
-    return response.data;
+    return mapProducts(response.data) as PopularProduct[];
   },
 
-  // Get best selling products
   getBestSellingProducts: async (limit: number = 10): Promise<BestSellingProduct[]> => {
     const response = await apiClient.get(`/api/products/best-selling?limit=${limit}`);
-    return response.data;
+    return mapProducts(response.data) as BestSellingProduct[];
   },
 
-  // Create an order
   createOrder: async (order: OrderCreateData): Promise<Order> => {
     const response = await apiClient.post('/api/products/orders', order);
     return response.data;

@@ -5,19 +5,32 @@ from typing import List, Optional
 from app.database import get_db
 from app.models.product import Product, ProductView, Order
 from app.schemas.product import (
-    ProductCreate, 
-    ProductUpdate, 
     ProductResponse,
+    ProductCreate,
+    ProductUpdate,
     PopularProductResponse,
     BestSellingProductResponse,
     OrderCreate,
     OrderResponse,
 )
-from app.core.dependencies import get_current_user
+from app.core.dependencies import get_current_user, get_admin_user
 from app.models.user import User
+from app.models.store import Store
+from app.core.permissions import get_product_or_403, is_store_owner
+from app.services.notifications import notify_order_created
 from typing import Annotated
 
 router = APIRouter(prefix="/products", tags=["products"])
+
+
+def _validate_store_access(db: Session, user: User, store_id: Optional[int]) -> None:
+    if store_id is None:
+        return
+    store = db.query(Store).filter(Store.id == store_id).first()
+    if not store:
+        raise HTTPException(status_code=404, detail="Store not found")
+    if is_store_owner(user) and store.owner_id != user.id:
+        raise HTTPException(status_code=403, detail="Not authorized for this store")
 
 
 class CategoryResponse:
@@ -66,7 +79,7 @@ def get_products(
     skip: int = 0,
     limit: int = 100,
     store_id: Optional[int] = Query(None),
-    category: Optional[str] = Query(None),
+    category: Optional[List[str]] = Query(None),
     search: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
@@ -77,9 +90,9 @@ def get_products(
     if store_id:
         query = query.filter(Product.store_id == store_id)
 
-    # Filter by category if provided
+    # Filter by one or more categories if provided
     if category:
-        query = query.filter(Product.category == category)
+        query = query.filter(Product.category.in_(category))
 
     # Search by product name if provided
     if search:
@@ -117,6 +130,13 @@ def get_popular_products(
             'category': product.category,
             'description': product.description,
             'original_price': product.original_price,
+            'has_warranty': product.has_warranty,
+            'warranty_period': product.warranty_period,
+            'warranty_unit': product.warranty_unit,
+            'available_sizes': product.available_sizes,
+            'available_colors': product.available_colors,
+            'material': product.material,
+            'in_stock': product.in_stock,
             'store_id': product.store_id,
             'created_at': product.created_at,
             'updated_at': product.updated_at,
@@ -155,6 +175,13 @@ def get_best_selling_products(
             'category': product.category,
             'description': product.description,
             'original_price': product.original_price,
+            'has_warranty': product.has_warranty,
+            'warranty_period': product.warranty_period,
+            'warranty_unit': product.warranty_unit,
+            'available_sizes': product.available_sizes,
+            'available_colors': product.available_colors,
+            'material': product.material,
+            'in_stock': product.in_stock,
             'store_id': product.store_id,
             'created_at': product.created_at,
             'updated_at': product.updated_at,
@@ -174,17 +201,14 @@ def get_product(product_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
-def create_product(product: ProductCreate, db: Session = Depends(get_db)):
-    """Create a new product"""
-    db_product = Product(
-        name=product.name,
-        price=product.price,
-        image=product.image,
-        category=product.category,
-        description=product.description,
-        original_price=product.original_price,
-        store_id=product.store_id,
-    )
+def create_product(
+    product: ProductCreate,
+    current_user: Annotated[User, Depends(get_admin_user)],
+    db: Session = Depends(get_db),
+):
+    """Create a product (admin / store owner — requires Bearer token)."""
+    _validate_store_access(db, current_user, product.store_id)
+    db_product = Product(**product.model_dump())
     db.add(db_product)
     db.commit()
     db.refresh(db_product)
@@ -192,29 +216,32 @@ def create_product(product: ProductCreate, db: Session = Depends(get_db)):
 
 
 @router.put("/{product_id}", response_model=ProductResponse)
-def update_product(product_id: int, product: ProductUpdate, db: Session = Depends(get_db)):
-    """Update a product"""
-    db_product = db.query(Product).filter(Product.id == product_id).first()
-    if not db_product:
-        raise HTTPException(status_code=404, detail="Product not found")
-
+def update_product(
+    product_id: int,
+    product: ProductUpdate,
+    current_user: Annotated[User, Depends(get_admin_user)],
+    db: Session = Depends(get_db),
+):
+    """Update a product (admin / store owner — requires Bearer token)."""
+    db_product = get_product_or_403(db, product_id, current_user)
     update_data = product.model_dump(exclude_unset=True)
-    
+    if "store_id" in update_data:
+        _validate_store_access(db, current_user, update_data["store_id"])
     for key, value in update_data.items():
         setattr(db_product, key, value)
-
     db.commit()
     db.refresh(db_product)
     return db_product
 
 
 @router.delete("/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_product(product_id: int, db: Session = Depends(get_db)):
-    """Delete a product"""
-    db_product = db.query(Product).filter(Product.id == product_id).first()
-    if not db_product:
-        raise HTTPException(status_code=404, detail="Product not found")
-
+def delete_product(
+    product_id: int,
+    current_user: Annotated[User, Depends(get_admin_user)],
+    db: Session = Depends(get_db),
+):
+    """Delete a product (admin / store owner — requires Bearer token)."""
+    db_product = get_product_or_403(db, product_id, current_user)
     db.delete(db_product)
     db.commit()
     return None
@@ -263,6 +290,15 @@ def create_order(
         status='completed'
     )
     db.add(db_order)
+    db.flush()
+    notify_order_created(
+        db,
+        user_id=current_user.id,
+        order_id=db_order.id,
+        product_name=product.name,
+        total_price=order.total_price,
+        product_id=product.id,
+    )
     db.commit()
     db.refresh(db_order)
     
